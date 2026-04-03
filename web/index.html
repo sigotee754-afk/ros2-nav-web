@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OrSuBot Navigation</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0a0a0a;
+    color: #e0e0e0;
+    font-family: 'Courier New', monospace;
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+  }
+  #sidebar {
+    width: 210px;
+    min-width: 210px;
+    padding: 16px 12px;
+    background: #111;
+    border-right: 1px solid #222;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+  }
+  #sidebar h2 { font-size: 1rem; color: #4caf50; letter-spacing: 2px; }
+  .label { color: #666; font-size: 0.65rem; text-transform: uppercase; letter-spacing: 1px; }
+  .info-block { font-size: 0.75rem; line-height: 1.8; }
+  .info-block span { color: #aaa; }
+  #status-dot {
+    display: inline-block; width: 8px; height: 8px;
+    border-radius: 50%; background: #555; margin-right: 6px;
+  }
+  #status-dot.connected { background: #4caf50; }
+  #status-dot.error { background: #c0392b; }
+  #map-wrap {
+    flex: 1; display: flex; align-items: center;
+    justify-content: center; overflow: hidden; position: relative;
+  }
+  #map-canvas {
+    cursor: crosshair; image-rendering: pixelated;
+    max-width: 100%; max-height: 100vh;
+  }
+  #no-map {
+    position: absolute; color: #444; font-size: 0.9rem; text-align: center;
+    pointer-events: none;
+  }
+  #poi-list {
+    max-height: 300px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 4px; margin-top: 6px;
+  }
+  .poi-item {
+    background: #1a1a1a; border: 1px solid #2a2a2a;
+    border-radius: 4px; padding: 4px 6px; font-size: 0.7rem;
+  }
+  .poi-name { color: #e0c040; font-weight: bold; display: block; margin-bottom: 3px; }
+  .poi-coords { color: #555; font-size: 0.6rem; display: block; margin-bottom: 3px; }
+  .poi-btns { display: flex; gap: 4px; }
+  .btn-nav {
+    flex: 1; background: #1a4a1a; border: 1px solid #2a6a2a;
+    color: #4caf50; cursor: pointer; padding: 2px 4px;
+    font-size: 0.65rem; border-radius: 3px;
+  }
+  .btn-nav:hover { background: #2a6a2a; }
+  .btn-del {
+    background: #4a1a1a; border: 1px solid #6a2a2a;
+    color: #c0392b; cursor: pointer; padding: 2px 4px;
+    font-size: 0.65rem; border-radius: 3px;
+  }
+  .btn-del:hover { background: #6a2a2a; }
+  #poi-menu {
+    display: none; position: fixed; background: #1a1a1a;
+    border: 1px solid #333; border-radius: 6px;
+    padding: 10px; z-index: 999; min-width: 190px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.6);
+  }
+  #poi-menu label { font-size: 0.7rem; color: #888; display: block; margin-bottom: 4px; }
+  #poi-menu-input {
+    width: 100%; background: #111; border: 1px solid #333;
+    color: #e0e0e0; padding: 4px 6px; font-size: 0.75rem;
+    border-radius: 3px; margin-bottom: 6px;
+    font-family: 'Courier New', monospace;
+  }
+  #poi-menu-confirm {
+    width: 100%; background: #1a4a1a; border: 1px solid #2a6a2a;
+    color: #4caf50; cursor: pointer; padding: 4px;
+    font-size: 0.75rem; border-radius: 3px;
+  }
+  #poi-menu-confirm:hover { background: #2a6a2a; }
+  .section-title {
+    color: #4caf50; font-size: 0.7rem; text-transform: uppercase;
+    letter-spacing: 1px; border-bottom: 1px solid #222; padding-bottom: 4px;
+  }
+  #goal-status {
+    font-size: 0.7rem; color: #e0c040; min-height: 1.2em;
+  }
+  #topics-list {
+    font-size: 0.62rem; color: #555; line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+
+<!-- Sidebar -->
+<div id="sidebar">
+  <h2>🤖 ORSUBOT</h2>
+
+  <div>
+    <div class="label">Connection</div>
+    <div class="info-block">
+      <span id="status-dot"></span><span id="conn-state">disconnected</span>
+    </div>
+  </div>
+
+  <div>
+    <div class="label">Pose (map)</div>
+    <div class="info-block">
+      X: <span id="px-val">–</span><br>
+      Y: <span id="py-val">–</span><br>
+      θ: <span id="ph-val">–</span>°
+    </div>
+  </div>
+
+  <div>
+    <div class="label">Map</div>
+    <div class="info-block">
+      W: <span id="map-w">–</span> H: <span id="map-h">–</span><br>
+      Res: <span id="map-res">–</span> m/cell
+    </div>
+  </div>
+
+  <div>
+    <div class="label">Nav Goal</div>
+    <div id="goal-status">–</div>
+  </div>
+
+  <div>
+    <div class="section-title">📍 POIs</div>
+    <div id="poi-list"><div style="color:#444;font-size:0.65rem;padding:4px 0">Loading…</div></div>
+  </div>
+
+  <div>
+    <div class="section-title">Active Topics</div>
+    <div id="topics-list">–</div>
+  </div>
+</div>
+
+<!-- Map canvas -->
+<div id="map-wrap">
+  <canvas id="map-canvas"></canvas>
+  <div id="no-map">Waiting for map data…<br><small style="color:#333;font-size:0.7rem">Check rosbridge on port 9090</small></div>
+</div>
+
+<!-- Right-click POI menu -->
+<div id="poi-menu">
+  <label>Add POI at this location:</label>
+  <input id="poi-menu-input" type="text" placeholder="POI name…" maxlength="64">
+  <button id="poi-menu-confirm">📍 Add POI</button>
+</div>
+
+<script>
+// ── Config ────────────────────────────────────────────────────────────────────
+// Auto-detect host from page URL; fall back to localhost
+const HOST = window.location.hostname || 'localhost';
+const ROSBRIDGE_URL = `ws://${HOST}:9090`;
+const WEB_SERVER_URL = `http://${HOST}:8080`;
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let ros = null;               // ROSLIB.Ros instance
+let mapSubscriber = null;
+let poseSubscriber = null;
+let mapData = null;           // latest OccupancyGrid
+let robotPose = null;         // {x, y, yaw} in map frame
+let pois = [];
+let mapCanvas = document.getElementById('map-canvas');
+let ctx = mapCanvas.getContext('2d');
+let mapImage = null;          // ImageData rendered from map
+let pendingPoiWorld = null;
+
+// ── Inline minimal roslib ─────────────────────────────────────────────────────
+// We use a small inline WebSocket client that speaks the rosbridge JSON protocol
+// (no external roslib.js CDN dependency — works offline)
+
+class RosBridge {
+  constructor(url) {
+    this.url = url;
+    this.ws = null;
+    this.subs = {};       // topic -> [callback]
+    this.services = {};   // id -> callback
+    this.idCounter = 0;
+    this.connected = false;
+    this.onConnect = null;
+    this.onDisconnect = null;
+  }
+
+  connect() {
+    setConnState('connecting…');
+    this.ws = new WebSocket(this.url);
+
+    this.ws.onopen = () => {
+      this.connected = true;
+      setConnState('connected');
+      if (this.onConnect) this.onConnect();
+    };
+
+    this.ws.onclose = () => {
+      this.connected = false;
+      setConnState('disconnected');
+      if (this.onDisconnect) this.onDisconnect();
+      setTimeout(() => this.connect(), 3000);
+    };
+
+    this.ws.onerror = () => {
+      setConnState('error');
+    };
+
+    this.ws.onmessage = (evt) => {
+      let msg;
+      try { msg = JSON.parse(evt.data); } catch { return; }
+      this._dispatch(msg);
+    };
+  }
+
+  _dispatch(msg) {
+    if (msg.op === 'publish') {
+      const cbs = this.subs[msg.topic] || [];
+      cbs.forEach(cb => cb(msg.msg));
+    } else if (msg.op === 'service_response') {
+      const cb = this.services[msg.id];
+      if (cb) { delete this.services[msg.id]; cb(msg); }
+    }
+  }
+
+  subscribe(topic, type, cb, throttle_rate = 0, queue_length = 1) {
+    if (!this.subs[topic]) this.subs[topic] = [];
+    this.subs[topic].push(cb);
+    this.send({ op: 'subscribe', topic, type, throttle_rate, queue_length });
+  }
+
+  unsubscribe(topic) {
+    this.send({ op: 'unsubscribe', topic });
+    delete this.subs[topic];
+  }
+
+  publish(topic, type, msg) {
+    this.send({ op: 'publish', topic, msg });
+  }
+
+  callService(service, type, args, cb) {
+    const id = 'srv_' + (++this.idCounter);
+    this.services[id] = cb;
+    this.send({ op: 'call_service', id, service, type, args });
+  }
+
+  send(obj) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(obj));
+    }
+  }
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+const bridge = new RosBridge(ROSBRIDGE_URL);
+
+bridge.onConnect = () => {
+  setupSubscriptions();
+  loadPois();
+  checkTopics();
+};
+
+bridge.onDisconnect = () => {
+  mapSubscriber = null;
+};
+
+bridge.connect();
+
+// ── Subscriptions ─────────────────────────────────────────────────────────────
+function setupSubscriptions() {
+  // Map — try rtabmap first, fall back to /map
+  bridge.subscribe(
+    '/rtabmap/grid_prob_map',
+    'nav_msgs/OccupancyGrid',
+    onMapMsg,
+    500,   // 500ms throttle (2 Hz)
+    1
+  );
+
+  // Also subscribe to /map as fallback
+  bridge.subscribe(
+    '/map',
+    'nav_msgs/OccupancyGrid',
+    (msg) => { if (!mapData) onMapMsg(msg); },
+    1000,
+    1
+  );
+
+  // Pose — try localization_pose first
+  bridge.subscribe(
+    '/rtabmap/localization_pose',
+    'geometry_msgs/PoseWithCovarianceStamped',
+    (msg) => onPoseMsg(msg.pose.pose),
+    100,
+    1
+  );
+
+  // Also listen to /rtabmap/odom
+  bridge.subscribe(
+    '/rtabmap/odom',
+    'nav_msgs/Odometry',
+    (msg) => {
+      if (!robotPose || msg.pose) onPoseMsg(msg.pose.pose);
+    },
+    100,
+    1
+  );
+}
+
+// ── Map handler ───────────────────────────────────────────────────────────────
+function onMapMsg(msg) {
+  mapData = msg;
+  document.getElementById('no-map').style.display = 'none';
+  document.getElementById('map-w').textContent = msg.info.width;
+  document.getElementById('map-h').textContent = msg.info.height;
+  document.getElementById('map-res').textContent = msg.info.resolution.toFixed(3);
+  renderMap();
+}
+
+function renderMap() {
+  if (!mapData) return;
+  const { width, height, data } = mapData;
+  if (width === 0 || height === 0) return;
+
+  // Size canvas to map (1:1 cells)
+  if (mapCanvas.width !== width || mapCanvas.height !== height) {
+    mapCanvas.width = width;
+    mapCanvas.height = height;
+  }
+
+  // Build ImageData
+  const img = ctx.createImageData(width, height);
+  for (let i = 0; i < data.length; i++) {
+    const v = data[i];
+    let r, g, b;
+    if (v === -1) {         // unknown
+      r = g = b = 80;
+    } else if (v === 0) {   // free
+      r = g = b = 220;
+    } else {                // occupied (gradient)
+      const t = Math.min(v, 100) / 100;
+      r = Math.round(20 + t * 20);
+      g = Math.round(20 + t * 20);
+      b = Math.round(20 + t * 20);
+      // Occupied → dark
+      r = Math.round(220 - t * 200);
+      g = Math.round(220 - t * 200);
+      b = Math.round(220 - t * 200);
+    }
+    const idx = i * 4;
+    img.data[idx]   = r;
+    img.data[idx+1] = g;
+    img.data[idx+2] = b;
+    img.data[idx+3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // Draw robot pose
+  if (robotPose) drawRobot();
+
+  // Draw POIs
+  drawPois();
+}
+
+// ── Pose handler ──────────────────────────────────────────────────────────────
+function onPoseMsg(pose) {
+  const q = pose.orientation;
+  // quaternion to yaw
+  const yaw = Math.atan2(
+    2 * (q.w * q.z + q.x * q.y),
+    1 - 2 * (q.y * q.y + q.z * q.z)
+  );
+  robotPose = { x: pose.position.x, y: pose.position.y, yaw };
+  document.getElementById('px-val').textContent = pose.position.x.toFixed(3);
+  document.getElementById('py-val').textContent = pose.position.y.toFixed(3);
+  document.getElementById('ph-val').textContent = (yaw * 180 / Math.PI).toFixed(1);
+  renderMap();
+}
+
+// ── Robot drawing ─────────────────────────────────────────────────────────────
+function worldToCanvas(wx, wy) {
+  if (!mapData) return [0, 0];
+  const info = mapData.info;
+  const ox = info.origin.position.x;
+  const oy = info.origin.position.y;
+  const res = info.resolution;
+  // ROS map: y=0 is bottom, canvas y=0 is top → flip y
+  const cx = (wx - ox) / res;
+  const cy = mapData.info.height - (wy - oy) / res;
+  return [cx, cy];
+}
+
+function canvasToWorld(cx, cy) {
+  if (!mapData) return [0, 0];
+  const info = mapData.info;
+  const ox = info.origin.position.x;
+  const oy = info.origin.position.y;
+  const res = info.resolution;
+  const wx = cx * res + ox;
+  const wy = (mapData.info.height - cy) * res + oy;
+  return [wx, wy];
+}
+
+function drawRobot() {
+  if (!robotPose || !mapData) return;
+  const [cx, cy] = worldToCanvas(robotPose.x, robotPose.y);
+  const R = 6;  // pixels
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.fillStyle = '#4caf50';
+  ctx.fill();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Direction arrow
+  const tipX = cx + Math.cos(robotPose.yaw) * R * 2;
+  // Note: canvas y-axis is flipped vs ROS, so negate sin
+  const tipY = cy - Math.sin(robotPose.yaw) * R * 2;
+  ctx.beginPath();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 2;
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(tipX, tipY);
+  ctx.stroke();
+}
+
+// ── POI drawing ───────────────────────────────────────────────────────────────
+function drawPois() {
+  if (!mapData) return;
+  for (const poi of pois) {
+    const [cx, cy] = worldToCanvas(poi.x, poi.y);
+    ctx.beginPath();
+    ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#e0c040';
+    ctx.fill();
+    ctx.strokeStyle = '#8a7000';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#e0c040';
+    ctx.font = '10px Courier New';
+    ctx.fillText(poi.name, cx + 7, cy + 4);
+  }
+}
+
+// ── POI list ──────────────────────────────────────────────────────────────────
+function renderPoiList() {
+  const list = document.getElementById('poi-list');
+  if (pois.length === 0) {
+    list.innerHTML = '<div style="color:#444;font-size:0.65rem;padding:4px 0">No POIs yet.<br><small>Right-click map to add.</small></div>';
+    return;
+  }
+  list.innerHTML = '';
+  for (const poi of pois) {
+    const item = document.createElement('div');
+    item.className = 'poi-item';
+    item.innerHTML = `
+      <span class="poi-name">📍 ${escapeHtml(poi.name)}</span>
+      <span class="poi-coords">${poi.x.toFixed(2)}, ${poi.y.toFixed(2)}</span>
+      <div class="poi-btns">
+        <button class="btn-nav" data-id="${poi.id}">▶ Nav</button>
+        <button class="btn-del" data-id="${poi.id}">✕</button>
+      </div>
+    `;
+    list.appendChild(item);
+  }
+  list.querySelectorAll('.btn-nav').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const poi = pois.find(p => p.id === btn.dataset.id);
+      if (poi) sendNavGoal(poi.x, poi.y, poi.yaw || 0);
+    });
+  });
+  list.querySelectorAll('.btn-del').forEach(btn => {
+    btn.addEventListener('click', () => {
+      pois = pois.filter(p => p.id !== btn.dataset.id);
+      savePois();
+      renderPoiList();
+      renderMap();
+    });
+  });
+}
+
+// ── Load/Save POIs from web server ────────────────────────────────────────────
+async function loadPois() {
+  try {
+    const r = await fetch(`${WEB_SERVER_URL}/pois.json`);
+    pois = await r.json();
+  } catch {
+    pois = [];
+  }
+  renderPoiList();
+  renderMap();
+}
+
+async function savePois() {
+  try {
+    await fetch(`${WEB_SERVER_URL}/pois.json`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(pois),
+    });
+  } catch (e) {
+    console.warn('Could not save POIs:', e);
+  }
+}
+
+// ── Nav goal ──────────────────────────────────────────────────────────────────
+function sendNavGoal(wx, wy, yaw = 0) {
+  const q = yawToQuat(yaw);
+  bridge.publish('/move_base_simple/goal', 'geometry_msgs/PoseStamped', {
+    header: {
+      stamp: { sec: 0, nanosec: 0 },
+      frame_id: 'map',
+    },
+    pose: {
+      position: { x: wx, y: wy, z: 0.0 },
+      orientation: q,
+    },
+  });
+  document.getElementById('goal-status').textContent =
+    `→ (${wx.toFixed(2)}, ${wy.toFixed(2)})`;
+}
+
+function yawToQuat(yaw) {
+  return {
+    x: 0, y: 0,
+    z: Math.sin(yaw / 2),
+    w: Math.cos(yaw / 2),
+  };
+}
+
+// ── Topic checker ─────────────────────────────────────────────────────────────
+function checkTopics() {
+  bridge.callService('/rosapi/topics', 'rosapi_msgs/srv/Topics', {}, (resp) => {
+    if (!resp || !resp.values) return;
+    const topics = resp.values.topics || [];
+    const interesting = topics.filter(t =>
+      t.includes('rtabmap') || t.includes('map') || t.includes('odom') || t.includes('camera')
+    );
+    document.getElementById('topics-list').innerHTML =
+      interesting.slice(0, 12).map(t =>
+        `<div>${t}</div>`
+      ).join('') || '(none found)';
+  });
+}
+
+// ── Canvas click → nav goal ───────────────────────────────────────────────────
+mapCanvas.addEventListener('click', (evt) => {
+  if (!mapData || !bridge.connected) return;
+  const rect = mapCanvas.getBoundingClientRect();
+  const scaleX = mapCanvas.width / rect.width;
+  const scaleY = mapCanvas.height / rect.height;
+  const cx = (evt.clientX - rect.left) * scaleX;
+  const cy = (evt.clientY - rect.top) * scaleY;
+  const [wx, wy] = canvasToWorld(cx, cy);
+  sendNavGoal(wx, wy, robotPose ? robotPose.yaw : 0);
+});
+
+// ── Right-click → add POI ────────────────────────────────────────────────────
+const poiMenu = document.getElementById('poi-menu');
+const poiInput = document.getElementById('poi-menu-input');
+
+function hidePoiMenu() {
+  poiMenu.style.display = 'none';
+  poiInput.value = '';
+  pendingPoiWorld = null;
+}
+
+mapCanvas.addEventListener('contextmenu', (evt) => {
+  evt.preventDefault();
+  if (!mapData) return;
+  const rect = mapCanvas.getBoundingClientRect();
+  const scaleX = mapCanvas.width / rect.width;
+  const scaleY = mapCanvas.height / rect.height;
+  const cx = (evt.clientX - rect.left) * scaleX;
+  const cy = (evt.clientY - rect.top) * scaleY;
+  pendingPoiWorld = canvasToWorld(cx, cy);
+
+  const menuW = 195, menuH = 95;
+  let left = evt.clientX + 4;
+  let top  = evt.clientY + 4;
+  if (left + menuW > window.innerWidth)  left = evt.clientX - menuW - 4;
+  if (top  + menuH > window.innerHeight) top  = evt.clientY - menuH - 4;
+  poiMenu.style.left    = left + 'px';
+  poiMenu.style.top     = top  + 'px';
+  poiMenu.style.display = 'block';
+  setTimeout(() => poiInput.focus(), 50);
+});
+
+document.getElementById('poi-menu-confirm').addEventListener('click', () => {
+  if (!pendingPoiWorld) { hidePoiMenu(); return; }
+  const name = poiInput.value.trim() || 'POI';
+  const id = 'poi_' + Date.now();
+  pois.push({ id, name, x: pendingPoiWorld[0], y: pendingPoiWorld[1] });
+  savePois();
+  renderPoiList();
+  renderMap();
+  hidePoiMenu();
+});
+
+poiInput.addEventListener('keydown', (evt) => {
+  if (evt.key === 'Enter') document.getElementById('poi-menu-confirm').click();
+  if (evt.key === 'Escape') hidePoiMenu();
+});
+
+document.addEventListener('click', (evt) => {
+  if (!poiMenu.contains(evt.target)) hidePoiMenu();
+});
+
+// ── Connection state ──────────────────────────────────────────────────────────
+function setConnState(s) {
+  const dot = document.getElementById('status-dot');
+  const lbl = document.getElementById('conn-state');
+  dot.className = s === 'connected' ? 'connected' : (s === 'error' ? 'error' : '');
+  lbl.textContent = s;
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function escapeHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Init POI list ─────────────────────────────────────────────────────────────
+renderPoiList();
+</script>
+</body>
+</html>
